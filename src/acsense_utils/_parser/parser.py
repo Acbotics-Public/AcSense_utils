@@ -21,7 +21,7 @@ from .external_sensor_data import (
     Atlas_Data,
     Turbidity_DF_Data,
     Generic_Serial_Data,
-    Edge_Detect_Data
+    Edge_Detect_Data,
 )
 from .headers import Generic_Header, Internal_ADC_Header, SPI_ADC_Header
 from .internal_sensor_data import IMU_Data, Internal_PTS_Data
@@ -218,9 +218,6 @@ class Parser:
                 "ID2": "D",
                 "parser": Edge_Detect_Data(),
             },
-            
-
-            
         ]
         self.block_size = block_size
         self.sens_dict = {}
@@ -348,8 +345,13 @@ class Parser:
         else:
             logger.info(f"Using generic header for message ID {msg_id} ({hex(msg_id)})")
             header = Generic_Header()
-        h = header.read_header(f)
-        data = f.read(h["payload_bytes"])
+        try:
+            h = header.read_header(f)
+            data = f.read(h["payload_bytes"])
+        except KeyError as e:
+            print(repr(e))
+            return {"next_index": next_index}
+
         # print("Pre loop")
 
         for d in self.parsers:
@@ -424,8 +426,7 @@ class Parser:
             f.seek(next_block_start)
         return
 
-
-################################################# optimized functions ############################################################################
+    ################################################# optimized functions ############################################################################
 
     def parse_record_ac_opt(
         self,
