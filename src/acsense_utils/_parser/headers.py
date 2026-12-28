@@ -115,8 +115,12 @@ class Generic_Header:
             "Header",
             "timestamp id1 id2 num_bytes",
         )
-
-        h = Header._make(
-            struct.unpack(struct_format, f.read(struct.calcsize(struct_format)))
-        )
-        return {"Type": "Generic", "payload_bytes": h.num_bytes, "Header": h}
+        try:
+            h = Header._make(
+                struct.unpack(struct_format, f.read(struct.calcsize(struct_format)))
+            )
+            return {"Type": "Generic", "payload_bytes": h.num_bytes, "Header": h}
+        except struct.error as e:
+            print("struct couldn't parse. Corrupted file??")
+            print(repr(e))
+            return {}

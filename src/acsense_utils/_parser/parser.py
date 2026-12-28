@@ -21,7 +21,7 @@ from .external_sensor_data import (
     Atlas_Data,
     Turbidity_DF_Data,
     Generic_Serial_Data,
-    Edge_Detect_Data
+    Edge_Detect_Data,
 )
 from .headers import Generic_Header, Internal_ADC_Header, SPI_ADC_Header
 from .internal_sensor_data import IMU_Data, Internal_PTS_Data
@@ -218,9 +218,6 @@ class Parser:
                 "ID2": "D",
                 "parser": Edge_Detect_Data(),
             },
-            
-
-            
         ]
         self.block_size = block_size
         self.sens_dict = {}
@@ -348,8 +345,13 @@ class Parser:
         else:
             logger.info(f"Using generic header for message ID {msg_id} ({hex(msg_id)})")
             header = Generic_Header()
-        h = header.read_header(f)
-        data = f.read(h["payload_bytes"])
+        try:
+            h = header.read_header(f)
+            data = f.read(h["payload_bytes"])
+        except KeyError as e:
+            print(repr(e))
+            return {"next_index": next_index}
+
         # print("Pre loop")
 
         for d in self.parsers:
@@ -394,6 +396,85 @@ class Parser:
 
         if ac_file:
             self.parse_record_ac(
+                f,
+                hydrophone_ADC=hydrophone_ADC,
+                timeonly=timeonly,
+                export=export,
+                output_dir=output_dir,
+                input_filename=input_filename,
+            )
+
+        else:
+            for i in range(header["num_entries"]):
+                data = self.parse_record(
+                    f, hydrophone_ADC=hydrophone_ADC, timeonly=timeonly
+                )
+                next_index = data["next_index"] + block_start
+                if next_index < f.tell() and not already_told:
+                    logger.info(
+                        "Seeking backwards. Issue with parse? "
+                        + repr(next_index - f.tell())
+                    )
+                    break
+                    already_told = 1
+                f.seek(next_index)
+            curr_pos = f.tell()
+            # start on next block
+            offset = self.block_size - (curr_pos % self.block_size)
+            offset = offset % self.block_size
+            next_block_start = curr_pos + offset
+            f.seek(next_block_start)
+        return
+
+    ################################################# optimized functions ############################################################################
+
+    def parse_record_ac_opt(
+        self,
+        f,
+        hydrophone_ADC="INT",
+        timeonly=False,
+        export=False,
+        output_dir=None,
+        input_filename=None,
+    ):
+        if hydrophone_ADC == "INT":
+            msg_id = 0x0F
+            msg_type = "InternalADC"
+        else:
+            msg_id = 0x09
+            msg_type = "SPI_ADC"
+        header = self.headers[msg_id]
+        h = header.read_header(f)
+        if h:
+            data = f.read(h["payload_bytes"])
+            for d in self.parsers:
+                if d["msg_id"] == msg_id and h["Type"] == msg_type:
+                    d["parser"]._parse_opt(
+                        h,
+                        data,
+                        export=export,
+                        output_dir=output_dir,
+                        input_filename=input_filename,
+                    )
+
+    def read_block_opt(
+        self,
+        hydrophone_ADC,
+        f,
+        timeonly=False,
+        ac_file=False,
+        export=False,
+        output_dir=None,
+        input_filename=None,
+    ):
+        block_start = f.tell()
+        if not ac_file:
+            header = self.read_block_header(f)
+        else:
+            header = {"num_entries": 1}
+        already_told = 0
+        if ac_file:
+            self.parse_record_ac_opt(
                 f,
                 hydrophone_ADC=hydrophone_ADC,
                 timeonly=timeonly,
